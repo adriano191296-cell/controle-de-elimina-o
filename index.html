@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <!-- Configurações básicas da página e suporte a caracteres acentuados. -->
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACM - Controle Fitossanitário</title>
+
+  <!-- Bibliotecas externas: Chart.js para gráficos e SheetJS/XLSX para planilhas. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+  <!-- Arquivo de estilos da aplicação. -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Cabeçalho fixo com marca do sistema e data atual preenchida pelo JavaScript. -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <img src="imagem/logo_ofc.jpeg" alt="Logo SIFEP">
+      </div>
+      <div>
+        <h1>ACM</h1>
+        <p>Sistema Fitossanitário de Eliminação de Plantas</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="status-dot"></span>
+      <span id="dataAtual"></span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Área de destaque com ações principais: novo cadastro e importação. -->
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Controle operacional</p>
+        <h2>Eliminação de plantas por causa, mês, fazenda e parcela</h2>
+        <p>Registre informações de campo, acompanhe indicadores e transforme dados em relatórios visuais.</p>
+      </div>
+      <div class="hero-actions">
+        <button class="btn btn-primary" id="btnAbrirCadastro">+ Novo Registro</button>
+        <button class="btn btn-soft" id="btnImportar">📂 Importar Excel/CSV</button>
+        <!-- Input oculto acionado pelo botão de importação. -->
+        <input type="file" id="arquivoExcel" accept=".xlsx,.xls,.csv" hidden>
+      </div>
+    </section>
+
+    <!-- Filtros que recalculam indicadores, gráficos e tabela sem apagar os dados. -->
+    <section class="filters card">
+      <div class="field">
+        <label>Ano</label>
+        <select id="fAno"><option value="todos">Todos</option></select>
+      </div>
+      <div class="field">
+        <label>Mês</label>
+        <select id="fMes"><option value="todos">Todos</option></select>
+      </div>
+      <div class="field">
+        <label>Fazenda</label>
+        <select id="fFazenda"><option value="todos">Todas</option></select>
+      </div>
+      <div class="field">
+        <label>Causa</label>
+        <select id="fCausa"><option value="todos">Todas</option></select>
+      </div>
+      <div class="field search-field">
+        <label>Buscar</label>
+        <input id="fBusca" placeholder="Parcela, bloco, causa..." />
+      </div>
+      <button class="btn btn-ghost" id="btnLimpar">Limpar</button>
+    </section>
+
+    <!-- KPIs principais calculados a partir da lista filtrada. -->
+    <section class="kpis">
+      <article class="kpi card red"><span>Total eliminadas</span><strong id="kTotal">0</strong><small>plantas no período</small></article>
+      <article class="kpi card gold"><span>Média mensal</span><strong id="kMedia">0</strong><small>plantas/mês</small></article>
+      <article class="kpi card"><span>Principal causa</span><strong id="kCausa">-</strong><small>maior volume registrado</small></article>
+      <article class="kpi card"><span>Fazenda crítica</span><strong id="kFazenda">-</strong><small>maior volume registrado</small></article>
+      <article class="kpi card"><span>Registros</span><strong id="kRegistros">0</strong><small>lançamentos encontrados</small></article>
+    </section>
+
+    <!-- Gráficos superiores: evolução temporal e distribuição por causa. -->
+    <section class="charts-grid">
+      <article class="card chart-card">
+        <h3>Evolução mensal</h3>
+        <canvas id="chartMensal" height="140"></canvas>
+      </article>
+      <article class="card chart-card">
+        <h3>Eliminação por causa</h3>
+        <canvas id="chartCausas" height="140"></canvas>
+      </article>
+    </section>
+
+    <!-- Gráficos inferiores: comparação entre fazendas e ranking de parcelas. -->
+    <section class="charts-grid two">
+      <article class="card chart-card">
+        <h3>Total por fazenda</h3>
+        <canvas id="chartFazendas" height="160"></canvas>
+      </article>
+      <article class="card chart-card">
+        <h3>Ranking de parcelas críticas</h3>
+        <canvas id="chartParcelas" height="160"></canvas>
+      </article>
+    </section>
+
+    <!-- Tabela detalhada com exportação e ações por registro. -->
+    <section class="card table-card">
+      <div class="table-head">
+        <h3>Registros detalhados</h3>
+        <div>
+          <button class="btn btn-soft" id="btnExportarCSV">⬇ CSV</button>
+          <button class="btn btn-soft" id="btnExportarExcel">⬇ Excel</button>
+          <button class="btn btn-danger" id="btnLimparDados">Limpar base</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th><th>Fazenda</th><th>Bloco</th><th>Parcela</th><th>Qtd.</th><th>Causa</th><th>Nível</th><th>Ações</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal usado tanto para criar quanto para editar registros. -->
+  <div class="modal-overlay" id="modal">
+    <form class="modal card" id="formRegistro">
+      <div class="modal-head">
+        <h3 id="modalTitulo">Novo registro</h3>
+        <button type="button" class="icon-btn" id="btnFechar">×</button>
+      </div>
+
+      <!-- Identifica o registro em edição; vazio significa novo cadastro. -->
+      <input type="hidden" id="editId" value="">
+
+      <!-- Campos do formulário de lançamento fitossanitário. -->
+      <div class="form-grid">
+        <div class="field"><label>Ano</label><input type="number" id="ano" min="2000" max="2100" required></div>
+        <div class="field"><label>Mês</label><select id="mes" required></select></div>
+        <div class="field"><label>Fazenda</label><input id="fazenda" placeholder="Ex: São José" required></div>
+        <div class="field"><label>Bloco</label><input id="bloco" placeholder="Ex: B-01" required></div>
+        <div class="field"><label>Parcela</label><input id="parcela" placeholder="Ex: P-08" required></div>
+        <div class="field"><label>Plantas eliminadas</label><input type="number" id="quantidade" min="0" required></div>
+        <div class="field full"><label>Causa da eliminação</label>
+          <select id="causa" required>
+            <option>Anel vermelho</option>
+            <option>Rhynchophorus palmarum</option>
+            <option>Raio</option>
+            <option>Marchitez</option>
+            <option>Deficiência de boro (DB)</option>
+            <option>Atrofia</option>
+            <option>Dano mecânico</option>
+            <option>Deficiência hídrica</option>
+          </select>
+        </div>
+        <div class="field"><label>Observação</label><input id="observacao" placeholder="Opcional"></div>
+      </div>
+
+      <!-- Ações finais do formulário. -->
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btnCancelar">Cancelar</button>
+        <button class="btn btn-primary" type="submit">Salvar Registro</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Mensagens rápidas exibidas após ações como salvar, importar ou excluir. -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Script principal. Corrigido para apontar para o arquivo existente na raiz. -->
+  <script src="app.js"></script>
+</body>
+</html>
